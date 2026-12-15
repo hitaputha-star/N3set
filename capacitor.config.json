@@ -1,0 +1,13 @@
+{
+  "appId": "com.thadinana.gsc",
+  "appName": "ThadiNaNaGSC",
+  "webDir": "www",
+  "backgroundColor": "#07111e",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

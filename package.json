@@ -1,0 +1,23 @@
+{
+  "name": "thadinana-gsc",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "prep": "node prep.js",
+    "icons": "npx capacitor-assets generate --android && node apply-icon.js",
+    "patch": "node patch-android.js",
+    "bundle": "esbuild bridge.js --bundle --format=iife --minify --outfile=www/native-bridge.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "leaflet": "1.9.4",
+    "@capacitor-community/bluetooth-le": "^6.0.0",
+    "@capacitor-community/text-to-speech": "^5.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "esbuild": "^0.21.5"
+  }
+}
