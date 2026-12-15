@@ -1,8 +1,9 @@
 package local.djiunchained.voc;
 
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.PixelFormat;
+import android.graphics.ImageFormat;
+import android.graphics.Rect;
+import android.graphics.YuvImage;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Handler;
@@ -39,7 +40,7 @@ public class VocPlugin extends Plugin
         implements UsbAccessoryController.Listener, AvcSurfaceDecoder.Listener {
 
     static final int PORT = 8081;
-    private static final int OUT_WIDTH = 960;        // streamed width (keeps CPU / JPEG size low)
+    private static final int OUT_WIDTH = 960;        // (unused: 1080p is halved in encode())
     private static final int JPEG_QUALITY = 70;
     private static final long MIN_FRAME_GAP_MS = 40;  // max ~25 fps
 
@@ -54,7 +55,6 @@ public class VocPlugin extends Plugin
     private HandlerThread readerThread;
     private ServerSocket server;
     private Thread serverThread;
-    private Bitmap bitmap;
     private final ByteArrayOutputStream jpegBuf = new ByteArrayOutputStream(200_000);
     private volatile byte[] lastJpeg;
     private volatile long lastJpegAt;
@@ -156,7 +156,7 @@ public class VocPlugin extends Plugin
         readerThread = new HandlerThread("voc-frames");
         readerThread.start();
         Handler handler = new Handler(readerThread.getLooper());
-        reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
+        reader = ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 3);
         reader.setOnImageAvailableListener(r -> {
             Image img = null;
             try {
@@ -174,24 +174,41 @@ public class VocPlugin extends Plugin
         }, handler);
     }
 
+    private byte[] nv21;
+
+    /** YUV_420_888 -> NV21 (down-sampled by 2 when large) -> JPEG. Handles any row/pixel stride. */
     private void encode(Image img) {
-        Image.Plane plane = img.getPlanes()[0];
-        ByteBuffer buf = plane.getBuffer();
+        Image.Plane[] p = img.getPlanes();
         int w = img.getWidth(), h = img.getHeight();
-        int pixelStride = plane.getPixelStride(), rowStride = plane.getRowStride();
-        int paddedW = rowStride / pixelStride;
-        if (bitmap == null || bitmap.getWidth() != paddedW || bitmap.getHeight() != h) {
-            bitmap = Bitmap.createBitmap(paddedW, h, Bitmap.Config.ARGB_8888);
+        int step = w >= 1600 ? 2 : 1;
+        int ow = (w / step) & ~1, oh = (h / step) & ~1;
+        int need = ow * oh * 3 / 2;
+        if (nv21 == null || nv21.length != need) nv21 = new byte[need];
+        ByteBuffer yb = p[0].getBuffer(), ub = p[1].getBuffer(), vb = p[2].getBuffer();
+        int ys = p[0].getRowStride(), yp = p[0].getPixelStride();
+        int us = p[1].getRowStride(), up = p[1].getPixelStride();
+        int vs = p[2].getRowStride(), vp = p[2].getPixelStride();
+        int yLim = yb.limit(), uLim = ub.limit(), vLim = vb.limit();
+        for (int y = 0; y < oh; y++) {
+            int row = y * step * ys, o = y * ow;
+            for (int x = 0; x < ow; x++) {
+                int idx = row + x * step * yp;
+                nv21[o + x] = idx < yLim ? yb.get(idx) : 0;
+            }
         }
-        buf.rewind();
-        bitmap.copyPixelsFromBuffer(buf);
-        Bitmap src = (paddedW == w) ? bitmap : Bitmap.createBitmap(bitmap, 0, 0, w, h);
-        int ow = Math.min(OUT_WIDTH, w), oh = Math.max(2, Math.round(h * (ow / (float) w)));
-        Bitmap out = (ow == w) ? src : Bitmap.createScaledBitmap(src, ow, oh, true);
+        int base = ow * oh;
+        for (int cy = 0; cy < oh / 2; cy++) {
+            for (int cx = 0; cx < ow / 2; cx++) {
+                int ui = cy * step * us + cx * step * up;
+                int vi = cy * step * vs + cx * step * vp;
+                int o = base + cy * ow + cx * 2;
+                nv21[o] = vi < vLim ? vb.get(vi) : (byte) 128;
+                nv21[o + 1] = ui < uLim ? ub.get(ui) : (byte) 128;
+            }
+        }
         jpegBuf.reset();
-        out.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, jpegBuf);
-        if (out != src && out != bitmap) out.recycle();
-        if (src != bitmap) src.recycle();
+        new YuvImage(nv21, ImageFormat.NV21, ow, oh, null)
+                .compressToJpeg(new Rect(0, 0, ow, oh), JPEG_QUALITY, jpegBuf);
         byte[] jpg = jpegBuf.toByteArray();
         srcW = w; srcH = h;
         synchronized (frameLock) {
