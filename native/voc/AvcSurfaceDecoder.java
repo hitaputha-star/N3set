@@ -21,6 +21,8 @@ final class AvcSurfaceDecoder implements Closeable {
         void onDecoderFailure(String message, Throwable error);
         void onVideoFormat(int width, int height);
         void onFrameRendered(long renderedFrames);
+        default void onImage(android.media.Image image) {
+        }
     }
 
     private final Listener listener;
@@ -35,6 +37,12 @@ final class AvcSurfaceDecoder implements Closeable {
     private final AtomicLong renderedFrames = new AtomicLong();
     private final AtomicLong droppedFrames = new AtomicLong();
     private volatile String decoderName = "not started";
+    private volatile boolean bufferMode;
+
+    /** Decode into CPU buffers (no Surface); frames are delivered through Listener.onImage. */
+    void useBufferMode() {
+        bufferMode = true;
+    }
 
     record Stats(long queued, long rendered, long dropped) {
     }
@@ -63,7 +71,7 @@ final class AvcSurfaceDecoder implements Closeable {
     }
 
     synchronized void queue(H264AccessUnit unit) {
-        if (surface == null || !surface.isValid()) {
+        if (!bufferMode && (surface == null || !surface.isValid())) {
             droppedFrames.incrementAndGet();
             return;
         }
@@ -144,6 +152,9 @@ final class AvcSurfaceDecoder implements Closeable {
         format.setByteBuffer("csd-1", ByteBuffer.wrap(pps));
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2 * 1024 * 1024);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
+        if (bufferMode) {
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, 0x7F420888);   // YUV420 flexible
+        }
         if (lowLatency) {
             // MediaFormat.KEY_LOW_LATENCY is the literal "low-latency". Using
             // the stable wire key keeps API 29 class loading safe; callers only
@@ -152,7 +163,7 @@ final class AvcSurfaceDecoder implements Closeable {
         }
         MediaCodec candidate = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         try {
-            candidate.configure(format, surface, null, 0);
+            candidate.configure(format, bufferMode ? null : surface, null, 0);
             candidate.start();
         } catch (RuntimeException error) {
             candidate.release();
@@ -180,7 +191,22 @@ final class AvcSurfaceDecoder implements Closeable {
             }
             try {
                 int index = current.dequeueOutputBuffer(info, 10_000);
-                if (index >= 0) {
+                if (index >= 0 && bufferMode) {
+                    android.media.Image im = null;
+                    try {
+                        im = current.getOutputImage(index);
+                        if (im != null) {
+                            listener.onImage(im);
+                        }
+                    } finally {
+                        if (im != null) {
+                            im.close();
+                        }
+                        current.releaseOutputBuffer(index, false);
+                    }
+                    long rendered = renderedFrames.incrementAndGet();
+                    listener.onFrameRendered(rendered);
+                } else if (index >= 0) {
                     current.releaseOutputBuffer(index, true);
                     long rendered = renderedFrames.incrementAndGet();
                     listener.onFrameRendered(rendered);
