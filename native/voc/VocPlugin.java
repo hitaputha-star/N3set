@@ -19,6 +19,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import local.djiunchained.voc.protocol.H264AnnexBAssembler;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -65,6 +69,67 @@ public class VocPlugin extends Plugin
     private volatile boolean running;
     private volatile long packets, bytes;
 
+    // ---------------------------------------------------------------- crash / step log
+    private File traceFile, prevFile, crashFile;
+    private volatile String lastTraceMsg = "";
+    private int encodedCount;
+
+    private synchronized void trace(String m) {
+        if (traceFile == null || m == null || m.equals(lastTraceMsg)) return;
+        lastTraceMsg = m;
+        try (FileOutputStream f = new FileOutputStream(traceFile, true)) {
+            f.write((SystemClock.elapsedRealtime() % 1000000 + " " + m + "\n").getBytes(StandardCharsets.UTF_8));
+            f.getFD().sync();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String readTail(File f, int max) {
+        try {
+            if (f == null || !f.exists()) return "";
+            byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+            int from = Math.max(0, b.length - max);
+            return new String(b, from, b.length - from, StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    @Override
+    public void load() {
+        File dir = getContext().getFilesDir();
+        traceFile = new File(dir, "voc_trace.txt");
+        prevFile = new File(dir, "voc_trace_prev.txt");
+        crashFile = new File(dir, "voc_crash.txt");
+        final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                StringWriter sw = new StringWriter();
+                e.printStackTrace(new PrintWriter(sw));
+                try (FileOutputStream f = new FileOutputStream(crashFile)) {
+                    f.write(("thread " + t.getName() + "\n" + sw).getBytes(StandardCharsets.UTF_8));
+                    f.getFD().sync();
+                }
+            } catch (Throwable ignored) {
+            }
+            if (old != null) old.uncaughtException(t, e);
+        });
+    }
+
+    @PluginMethod
+    public void lastReport(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("crash", readTail(crashFile, 1500));
+        o.put("trace", readTail(prevFile, 1200));
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void clearReport(PluginCall call) {
+        try { if (crashFile != null) crashFile.delete(); if (prevFile != null) prevFile.delete(); } catch (Throwable ignored) { }
+        call.resolve();
+    }
+
     // ---------------------------------------------------------------- plugin API
     @PluginMethod
     public synchronized void start(PluginCall call) {
@@ -73,15 +138,27 @@ public class VocPlugin extends Plugin
             return;
         }
         try {
+            try {
+                if (traceFile.exists() && traceFile.length() > 0) {
+                    prevFile.delete();
+                    traceFile.renameTo(prevFile);
+                }
+            } catch (Throwable ignored) { }
+            encodedCount = 0;
+            trace("start(): server");
             startServer();
+            trace("start(): reader");
             startReader(1920, 1080);
+            trace("start(): decoder");
             decoder = new AvcSurfaceDecoder(this);
             decoder.setSurface(reader.getSurface());
             assembler.reset();
+            trace("start(): usb");
             usb = new UsbAccessoryController(getActivity(), this);
             usb.setAutoReconnect(true);
             usb.start(getActivity().getIntent());
             running = true;
+            trace("start(): done");
             status = "started; waiting for N3 goggles";
             call.resolve(info());
         } catch (Exception e) {
@@ -129,6 +206,7 @@ public class VocPlugin extends Plugin
 
     private void emit(String msg) {
         status = msg;
+        trace(msg);
         try {
             notifyListeners("voc", info());
         } catch (Throwable ignored) {
@@ -160,6 +238,7 @@ public class VocPlugin extends Plugin
         reader.setOnImageAvailableListener(r -> {
             Image img = null;
             try {
+                if (encodedCount < 3) trace("acquire");
                 img = r.acquireLatestImage();
                 if (img == null) return;
                 long now = SystemClock.elapsedRealtime();
@@ -178,6 +257,8 @@ public class VocPlugin extends Plugin
 
     /** YUV_420_888 -> NV21 (down-sampled by 2 when large) -> JPEG. Handles any row/pixel stride. */
     private void encode(Image img) {
+        if (encodedCount < 3) trace("encode begin #" + encodedCount + " " + img.getWidth() + "x" + img.getHeight() + " planes=" + img.getPlanes().length);
+        if (img.getPlanes().length < 3) throw new IllegalStateException("image has " + img.getPlanes().length + " planes");
         Image.Plane[] p = img.getPlanes();
         int w = img.getWidth(), h = img.getHeight();
         int step = w >= 1600 ? 2 : 1;
@@ -217,6 +298,8 @@ public class VocPlugin extends Plugin
             frameLock.notifyAll();
         }
         framesOut.incrementAndGet();
+        if (encodedCount < 3) trace("encode ok #" + encodedCount + " jpeg=" + jpg.length);
+        encodedCount++;
     }
 
     // ---------------------------------------------------------------- MJPEG server
