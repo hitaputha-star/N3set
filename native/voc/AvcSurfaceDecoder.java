@@ -104,7 +104,7 @@ final class AvcSurfaceDecoder implements Closeable {
         receivedKeyFrame |= unit.keyFrame();
 
         try {
-            int index = codec.dequeueInputBuffer(0);
+            int index = codec.dequeueInputBuffer(30_000);   // wait up to 30 ms instead of dropping the frame
             if (index < 0) {
                 droppedFrames.incrementAndGet();
                 return;
