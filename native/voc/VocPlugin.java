@@ -5,9 +5,6 @@ import android.graphics.ImageFormat;
 import android.graphics.Rect;
 import android.graphics.YuvImage;
 import android.media.Image;
-import android.media.ImageReader;
-import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.SystemClock;
 
 import com.getcapacitor.JSObject;
@@ -55,8 +52,6 @@ public class VocPlugin extends Plugin
 
     private UsbAccessoryController usb;
     private AvcSurfaceDecoder decoder;
-    private ImageReader reader;
-    private HandlerThread readerThread;
     private ServerSocket server;
     private Thread serverThread;
     private final ByteArrayOutputStream jpegBuf = new ByteArrayOutputStream(200_000);
@@ -147,11 +142,9 @@ public class VocPlugin extends Plugin
             encodedCount = 0;
             trace("start(): server");
             startServer();
-            trace("start(): reader");
-            startReader(1920, 1080);
             trace("start(): decoder");
             decoder = new AvcSurfaceDecoder(this);
-            decoder.setSurface(reader.getSurface());
+            decoder.useBufferMode();
             assembler.reset();
             trace("start(): usb");
             usb = new UsbAccessoryController(getActivity(), this);
@@ -219,9 +212,6 @@ public class VocPlugin extends Plugin
         usb = null;
         try { if (decoder != null) decoder.close(); } catch (Throwable ignored) { }
         decoder = null;
-        try { if (reader != null) reader.close(); } catch (Throwable ignored) { }
-        reader = null;
-        if (readerThread != null) { readerThread.quitSafely(); readerThread = null; }
         stopServer();
         assembler.reset();
         lastJpeg = null;
@@ -230,27 +220,17 @@ public class VocPlugin extends Plugin
     }
 
     // ---------------------------------------------------------------- video path
-    private void startReader(int w, int h) {
-        readerThread = new HandlerThread("voc-frames");
-        readerThread.start();
-        Handler handler = new Handler(readerThread.getLooper());
-        reader = ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 3);
-        reader.setOnImageAvailableListener(r -> {
-            Image img = null;
-            try {
-                if (encodedCount < 3) trace("acquire");
-                img = r.acquireLatestImage();
-                if (img == null) return;
-                long now = SystemClock.elapsedRealtime();
-                if (now - lastEncodeAt < MIN_FRAME_GAP_MS) return;
-                lastEncodeAt = now;
-                encode(img);
-            } catch (Throwable t) {
-                emit("frame error: " + t);
-            } finally {
-                if (img != null) img.close();
-            }
-        }, handler);
+    /** Called by the decoder for every decoded frame (CPU YUV buffer). */
+    @Override
+    public void onImage(Image img) {
+        try {
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastEncodeAt < MIN_FRAME_GAP_MS) return;
+            lastEncodeAt = now;
+            encode(img);
+        } catch (Throwable t) {
+            emit("frame error: " + t);
+        }
     }
 
     private byte[] nv21;
