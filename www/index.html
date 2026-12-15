@@ -404,6 +404,7 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
           <button class="vb" style="margin-top:6px;width:100%" onclick="camSaveAddr()">Connect</button>
           <button class="vb" id="vbStream" style="margin-top:6px;width:100%" onclick="toggleStream()">&#x25A0; STOP STREAM</button>
           <button class="vb" id="vbVoc" style="margin-top:6px;width:100%" onclick="vocToggle()">N3 GOGGLES: START</button>
+          <pre id="vocLog" style="display:none;max-height:90px;overflow:auto;font-size:9px;white-space:pre-wrap;color:#ffb4a8;margin:4px 0 0"></pre>
           <label>Rotate video</label>
           <select id="selRot" onchange="setVidRot(this.value)"><option value="0">0&deg; (normal)</option><option value="90">90&deg; right</option><option value="180">180&deg;</option><option value="270">270&deg; left</option></select>
           <label>Record quality</label>
@@ -737,6 +738,14 @@ function camStopStream(){
 function camActive(){ return document.getElementById('mapPage').classList.contains('active'); }
 // ---- DJI goggles N3 (O4 Air Unit) video: native VOC plugin serves MJPEG on 127.0.0.1:8081 ----
 let vocOn = false;
+async function vocReport(){
+  try{
+    if(!window.Voc) return;
+    const r = await Voc.lastReport(), el = document.getElementById('vocLog');
+    if(r && (r.crash || r.trace)){ el.style.display = 'block'; el.textContent = (r.crash ? 'CRASH:\n' + r.crash.split('\n').slice(0,8).join('\n') + '\n' : '') + 'LAST STEPS:\n' + (r.trace || '').split('\n').slice(-12).join('\n'); }
+  }catch(e){}
+}
+setTimeout(vocReport, 2500);
 async function vocToggle(){
   const b = document.getElementById('vbVoc');
   if(!window.Voc){ b.textContent = 'N3 works only in the APK'; return; }
