@@ -184,6 +184,7 @@ public class VocPlugin extends Plugin
     @Override
     protected void handleOnDestroy() {
         stopInternal();
+        worker.shutdownNow();
         super.handleOnDestroy();
     }
 
@@ -223,14 +224,44 @@ public class VocPlugin extends Plugin
     }
 
     // ---------------------------------------------------------------- video path
+    // The decoder thread only memcpy's the frame (fast). Heavy work (tracking, detection, JPEG)
+    // runs on a separate worker, so the decoder is never blocked and never has to drop input frames.
+    private final java.util.concurrent.ExecutorService worker =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "voc-encode"));
+    private final java.util.concurrent.atomic.AtomicBoolean workerBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private byte[] cy, cu, cv;
+    private int cw, ch, cys, cyp, cus, cup, cvs, cvp, cyLen, cuLen, cvLen;
+
     /** Called by the decoder for every decoded frame (CPU YUV buffer). */
     @Override
     public void onImage(Image img) {
         try {
+            if (workerBusy.get()) return;                       // worker still busy: skip this frame for JPEG only
             long now = SystemClock.elapsedRealtime();
             if (now - lastEncodeAt < MIN_FRAME_GAP_MS) return;
+            Image.Plane[] p = img.getPlanes();
+            if (p.length < 3) return;
+            ByteBuffer yb = p[0].getBuffer(), ub = p[1].getBuffer(), vb = p[2].getBuffer();
+            cyLen = yb.remaining(); cuLen = ub.remaining(); cvLen = vb.remaining();
+            if (cy == null || cy.length < cyLen) cy = new byte[cyLen];
+            if (cu == null || cu.length < cuLen) cu = new byte[cuLen];
+            if (cv == null || cv.length < cvLen) cv = new byte[cvLen];
+            yb.get(cy, 0, cyLen); ub.get(cu, 0, cuLen); vb.get(cv, 0, cvLen);
+            cw = img.getWidth(); ch = img.getHeight();
+            cys = p[0].getRowStride(); cyp = p[0].getPixelStride();
+            cus = p[1].getRowStride(); cup = p[1].getPixelStride();
+            cvs = p[2].getRowStride(); cvp = p[2].getPixelStride();
             lastEncodeAt = now;
-            encode(img);
+            workerBusy.set(true);
+            worker.execute(() -> {
+                try {
+                    encode();
+                } catch (Throwable t) {
+                    emit("frame error: " + t);
+                } finally {
+                    workerBusy.set(false);
+                }
+            });
         } catch (Throwable t) {
             emit("frame error: " + t);
         }
@@ -238,26 +269,22 @@ public class VocPlugin extends Plugin
 
     private byte[] nv21;
 
-    /** YUV_420_888 -> NV21 (down-sampled by 2 when large) -> JPEG. Handles any row/pixel stride. */
-    private void encode(Image img) {
-        if (encodedCount < 3) trace("encode begin #" + encodedCount + " " + img.getWidth() + "x" + img.getHeight() + " planes=" + img.getPlanes().length);
-        if (img.getPlanes().length < 3) throw new IllegalStateException("image has " + img.getPlanes().length + " planes");
-        Image.Plane[] p = img.getPlanes();
-        int w = img.getWidth(), h = img.getHeight();
+    /** YUV_420_888 copy -> NV21 (down-sampled by 2 when large) -> tracking -> JPEG. Handles any strides. */
+    private void encode() {
+        if (encodedCount < 3) trace("encode begin #" + encodedCount + " " + cw + "x" + ch);
+        int w = cw, h = ch;
+        int ys = cys, yp = cyp, us = cus, up = cup, vs = cvs, vp = cvp;
+        int yLim = cyLen, uLim = cuLen, vLim = cvLen;
+        byte[] yb = cy, ub = cu, vb = cv;
         int step = w >= 1600 ? 2 : 1;
         int ow = (w / step) & ~1, oh = (h / step) & ~1;
         int need = ow * oh * 3 / 2;
         if (nv21 == null || nv21.length != need) nv21 = new byte[need];
-        ByteBuffer yb = p[0].getBuffer(), ub = p[1].getBuffer(), vb = p[2].getBuffer();
-        int ys = p[0].getRowStride(), yp = p[0].getPixelStride();
-        int us = p[1].getRowStride(), up = p[1].getPixelStride();
-        int vs = p[2].getRowStride(), vp = p[2].getPixelStride();
-        int yLim = yb.limit(), uLim = ub.limit(), vLim = vb.limit();
         for (int y = 0; y < oh; y++) {
             int row = y * step * ys, o = y * ow;
             for (int x = 0; x < ow; x++) {
                 int idx = row + x * step * yp;
-                nv21[o + x] = idx < yLim ? yb.get(idx) : 0;
+                nv21[o + x] = idx < yLim ? yb[idx] : 0;
             }
         }
         int base = ow * oh;
@@ -266,8 +293,8 @@ public class VocPlugin extends Plugin
                 int ui = cy * step * us + cx * step * up;
                 int vi = cy * step * vs + cx * step * vp;
                 int o = base + cy * ow + cx * 2;
-                nv21[o] = vi < vLim ? vb.get(vi) : (byte) 128;
-                nv21[o + 1] = ui < uLim ? ub.get(ui) : (byte) 128;
+                nv21[o] = vi < vLim ? vb[vi] : (byte) 128;
+                nv21[o + 1] = ui < uLim ? ub[ui] : (byte) 128;
             }
         }
         try {
