@@ -1620,6 +1620,39 @@ function setProps(on){
 }
 
 // ---------- DATA HANDLER ----------
+
+// ---- "mode change failed" detector: CH5 position changed but FC mode did not follow within 2.5 s ----
+let mfPos = -1, mfT = 0, mfBase = '', mfShown = false, mfLinkT = 0, mfHide = null;
+function mfBucket(v){ return v < 1300 ? 0 : (v < 1700 ? 1 : 2); }
+function modeFailCheck(link, mode, d){
+  const now = Date.now();
+  if(!link || mode === '----'){ mfPos = -1; mfLinkT = 0; return; }
+  if(!mfLinkT) mfLinkT = now;
+  if(!mfT) lastModeBefore = mode;
+  const v = Number(d.ch && d.ch[4]); if(!v) return;
+  const pos = mfBucket(v);
+  if(mfPos < 0){ mfPos = pos; mfBase = mode; mfT = 0; return; }
+  if(pos !== mfPos){ mfPos = pos; mfT = now; mfBase = lastModeBefore || mode; mfShown = false; }
+  if(mfT){
+    if(mode !== mfBase){ mfT = 0; }                                   // mode changed -> success
+    else if(now - mfT > 2500 && !mfShown && now - mfLinkT > 4000){
+      mfShown = true; mfT = 0;
+      const hint = !d.gps ? ' (no GPS position - Loiter/PosHold/Brake need it)' : ' (if Stabilize: lower the throttle first)';
+      showModeFail('Mode change failed - still ' + mode + hint);
+      speak('Mode change failed', true);
+    }
+  }
+}
+let lastModeBefore = '';
+function showModeFail(t){
+  let e = document.getElementById('modeFail');
+  if(!e){ e = document.createElement('div'); e.id = 'modeFail';
+    e.style.cssText = 'position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:9999;background:rgba(120,20,20,.95);color:#fff;border:1px solid #ff6b6b;border-radius:8px;padding:8px 14px;font-weight:700;font-size:13px;max-width:90vw;text-align:center';
+    document.body.appendChild(e); }
+  e.textContent = t; e.style.display = 'block';
+  clearTimeout(mfHide); mfHide = setTimeout(()=>{ e.style.display = 'none'; }, 6000);
+}
+
 function handleData(d){
   lastD = d; try{ flyUpdate(d); }catch(e){}
   // Update Connection Status Badges
@@ -1665,6 +1698,7 @@ function handleData(d){
   lastArm = armNow;
   if(linkNow && modeNow !== '----' && modeNow !== lastFlightMode && lastFlightMode !== '') speak(modeSpeech(modeNow), true);
   if(modeNow !== '----') lastFlightMode = modeNow;
+  try{ modeFailCheck(linkNow, modeNow, d); }catch(e){}
   
   const satsNow = Number(d.sats) || 0;
   if(linkNow && satsNow >= 8 && !lastGpsReady){ lastGpsReady = true; speak('Drone is ready to fly', true); }
