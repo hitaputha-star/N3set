@@ -65,10 +65,20 @@ final class NanoTracker {
 
             Class<?> cDnn = Class.forName("org.opencv.dnn.Dnn"), cNet = Class.forName("org.opencv.dnn.Net");
             Method read = cDnn.getMethod("readNetFromONNX", String.class);
-            Object bb = read.invoke(null, copyAsset(ctx, BACKBONE).getAbsolutePath());
-            Object hd = read.invoke(null, copyAsset(ctx, HEAD).getAbsolutePath());
+            File fbb = copyAsset(ctx, BACKBONE), fhd = copyAsset(ctx, HEAD);
             Class<?> cTn = Class.forName("org.opencv.video.TrackerNano");
-            trk = cTn.getMethod("create", cNet, cNet).invoke(null, bb, hd);
+            try {                                                  // newer OpenCV: create(Net, Net)
+                Object bb = read.invoke(null, fbb.getAbsolutePath());
+                Object hd = read.invoke(null, fhd.getAbsolutePath());
+                trk = cTn.getMethod("create", cNet, cNet).invoke(null, bb, hd);
+            } catch (Throwable t) { /* try the Params way below */ }
+            if (trk == null) {                                     // OpenCV 4.9: create(TrackerNano_Params)
+                Class<?> cPar = Class.forName("org.opencv.video.TrackerNano_Params");
+                Object par = cPar.getConstructor().newInstance();
+                setStr(cPar, par, "backbone", fbb.getAbsolutePath());
+                setStr(cPar, par, "neckhead", fhd.getAbsolutePath());
+                trk = cTn.getMethod("create", cPar).invoke(null, par);
+            }
             mInit = cTn.getMethod("init", cMat, cRect);
             mUpdate = cTn.getMethod("update", cMat, cRect);
             mScore = cTn.getMethod("getTrackingScore");
@@ -77,8 +87,16 @@ final class NanoTracker {
         } catch (Throwable t) {
             Throwable c = t.getCause() != null ? t.getCause() : t;
             error = "NanoTrack unavailable: " + c.getClass().getSimpleName() + " " + c.getMessage();
+            if (c instanceof java.lang.reflect.InvocationTargetException || c.getMessage() == null) error += " " + t;
             ready = false;
         }
+    }
+
+    private static void setStr(Class<?> c, Object o, String field, String v) throws Exception {
+        for (String n : new String[]{"set_" + field, "set" + Character.toUpperCase(field.charAt(0)) + field.substring(1)}) {
+            try { c.getMethod(n, String.class).invoke(o, v); return; } catch (NoSuchMethodException ignored) { }
+        }
+        c.getField("_" + field).set(o, v);
     }
 
     private void toBgr(byte[] nv21, int w, int h) throws Exception {
