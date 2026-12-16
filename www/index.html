@@ -141,10 +141,11 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
 #mapPage.vfull .map-hud,#mapPage.vfull .map-btns{display:none}
 #mapCatch{display:none;position:absolute;left:8px;bottom:8px;width:15%;aspect-ratio:16/9;min-width:120px;z-index:30;cursor:pointer}
 #mapPage.vfull #mapCatch{display:block}
-#vidCtl{display:none;position:absolute;right:6px;top:6px;z-index:40;flex-direction:column;gap:4px;align-items:flex-end;max-height:calc(100% - 12px);overflow-y:auto}
+#vidCtl{display:none;position:absolute;right:6px;top:6px;z-index:40;flex-direction:column;gap:4px;align-items:flex-end}
 #vidCtl .vb{height:30px;font-size:11px;padding:0 7px;min-width:40px}
 #vidCtl .row .vb{height:26px;min-width:28px;padding:0 5px}
 #vidCtl #vbZoom{min-width:34px}
+@media (max-height:420px){#vidCtl{gap:3px;top:4px}#vidCtl .vb{height:26px;font-size:10px}#vidCtl .row .vb{height:22px}}
 #mapPage.vfull #vidCtl{display:flex}
 .vb{min-width:44px;height:36px;padding:0 8px;border-radius:8px;border:1px solid #59adff;background:rgba(10,30,52,.82);color:#fff;font-size:12px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px}
 .vb.on{background:#c62828;border-color:#ff8a80}
