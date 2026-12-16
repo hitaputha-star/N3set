@@ -151,6 +151,7 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
 .vb.on{background:#c62828;border-color:#ff8a80}
 .vb.fl.on{background:#f9a825;border-color:#ffe082;color:#000}
 .vb.hd.on{background:#1b7f3a;border-color:#7dffa5}
+#followSet{position:absolute;right:92px;top:0;display:none;background:rgba(6,18,32,.94);border:1px solid #2c5887;border-radius:8px;padding:8px;font-size:12px;color:#cfe3f7;width:230px;max-height:70vh;overflow:auto;z-index:6}#followSet.open{display:block}#followSet label{display:block;margin-top:5px}#followSet input[type=number]{width:70px;background:#0b1d33;color:#cfe3f7;border:1px solid #2c5887;border-radius:4px;padding:2px}#followSet .ax{display:flex;gap:4px;align-items:center;margin-top:3px}#followSet .ax span{flex:1}
 #vidSet{position:absolute;right:92px;top:0;display:none;background:rgba(6,18,32,.94);border:1px solid #2c5887;border-radius:8px;padding:8px;font-size:12px;color:#cfe3f7;width:230px;max-height:70vh;overflow:auto}
 #vidSet.open{display:block}
 #vidSet label{display:block;margin:6px 0 2px;color:#7ac8ff;font-weight:700}
@@ -400,7 +401,7 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
         <div class="row" style="gap:4px"><button class="vb" onclick="camZoom(-0.5)">&#x2212;</button><button class="vb" id="vbZoom">1.0x</button><button class="vb" onclick="camZoom(0.5)">+</button></div>
         <button class="vb tr" id="vbTrack" onclick="trackBtn()">&#x25CE; TRACK</button>
         <button class="vb hd on" id="vbHud" onclick="toggleHud()">HUD</button>
-        <button class="vb" onclick="document.getElementById('vidSet').classList.toggle('open')">&#x2699; SET</button>
+        <button class="vb" onclick="document.getElementById('followSet').classList.remove('open');document.getElementById('vidSet').classList.toggle('open')">&#x2699; SET</button>
         <div id="vidSet">
           <label>Camera address</label>
           <input type="text" id="camAddr" placeholder="http://100.x.x.x:8080">
@@ -418,8 +419,27 @@ nav{height:48px;background:linear-gradient(180deg,#0b192c,#060e1a);border-top:1p
           <label class="row"><input type="checkbox" id="chkDet" onchange="camCfg('det',this.checked?1:0)"> AI detection (person / vehicle / animal)</label>
           <label>Detection model</label>
           <select id="selDm" onchange="camCfg('dm',this.value)"><option value="0">YOLO11n (accurate)</option><option value="1">EfficientDet (fast)</option></select>
+          <button class="vb" style="margin-top:6px;width:100%" onclick="document.getElementById('vidSet').classList.remove('open');document.getElementById('followSet').classList.add('open')">FOLLOW SETTINGS</button>
           <label>Detection rate</label>
           <select id="selDr" onchange="camCfg('dr',this.value)"><option value="3">3 / sec</option><option value="5">5 / sec</option><option value="10">10 / sec</option><option value="15">15 / sec</option></select>
+        </div>
+        <div id="followSet">
+          <button class="vb" style="width:100%;margin-bottom:4px" onclick="document.getElementById('followSet').classList.remove('open');document.getElementById('vidSet').classList.add('open')">&#x25C0; BACK</button>
+          <label class="row" style="color:#ffb84d;font-weight:700"><input type="checkbox" id="fEn" onchange="fwEnable(this.checked)"> ENABLE FOLLOW (CH11 switch)</label>
+          <div id="fwSt" style="margin:4px 0;color:#9fd">OFF</div>
+          <div style="color:#7ac8ff;font-weight:700;margin-top:6px">Axes (tick = tracking controls it)</div>
+          <div class="ax"><span>Roll</span><input type="checkbox" id="fAx0" onchange="fwSave()"><label style="margin:0"><input type="checkbox" id="fRv0" onchange="fwSave()"> rev</label></div>
+          <div class="ax"><span>Pitch (distance)</span><input type="checkbox" id="fAx1" onchange="fwSave()"><label style="margin:0"><input type="checkbox" id="fRv1" onchange="fwSave()"> rev</label></div>
+          <div class="ax"><span>Throttle (height)</span><input type="checkbox" id="fAx2" onchange="fwSave()"><label style="margin:0"><input type="checkbox" id="fRv2" onchange="fwSave()"> rev</label></div>
+          <div class="ax"><span>Yaw (centre)</span><input type="checkbox" id="fAx3" onchange="fwSave()"><label style="margin:0"><input type="checkbox" id="fRv3" onchange="fwSave()"> rev</label></div>
+          <label>Follow height m (0 = capture now)</label><input type="number" id="fH" step="1" min="0" onchange="fwSave()">
+          <label>Target size % of frame height</label><input type="number" id="fSz" step="1" min="5" max="90" onchange="fwSave()">
+          <label>Max speed m/s</label><input type="number" id="fVm" step="0.5" min="0.5" onchange="fwSave()">
+          <label>LOIT_SPEED cm/s</label><input type="number" id="fLs" step="50" min="100" onchange="fwSave()">
+          <label>Max stick % (of 500 us)</label><input type="number" id="fMs" step="5" min="5" max="50" onchange="fwSave()">
+          <label>Gain (0.2 - 2)</label><input type="number" id="fG" step="0.1" min="0.2" max="2" onchange="fwSave()">
+          <label>Throttle deadzone us (THR_DZ)</label><input type="number" id="fTd" step="10" min="0" max="300" onchange="fwSave()">
+          <label>RC deadzone us (RCx_DZ)</label><input type="number" id="fRd" step="5" min="0" max="100" onchange="fwSave()">
         </div>
       </div>
     </section>
@@ -839,6 +859,117 @@ function camPageEnter(){
   camStartStream(); clearInterval(camTimer); camTimer = setInterval(camPoll, 1500); camPoll();
   cancelAnimationFrame(hudRaf); hudLoop();
 }
+
+// ================= FOLLOW-ME (tracking -> RC override via TX) =================
+const FW_DEF = {ax:[0,0,0,1], rv:[0,0,0,0], H:0, sz:35, vm:5, ls:1250, ms:25, g:1, td:100, rd:20};
+let fw = Object.assign({}, FW_DEF), fwOn = false, fwTimer = null, fwOut = [0,0,0,0], fwHCap = 0, fwTxTrk = 0, fwReason = 'OFF', fwLastSend = 0;
+try{ const o = JSON.parse(localStorage.getItem('gcs_follow')||'null'); if(o) fw = Object.assign({}, FW_DEF, o); }catch(e){}
+function fwUi(){
+  for(let i=0;i<4;i++){ document.getElementById('fAx'+i).checked = !!fw.ax[i]; document.getElementById('fRv'+i).checked = !!fw.rv[i]; }
+  [['fH','H'],['fSz','sz'],['fVm','vm'],['fLs','ls'],['fMs','ms'],['fG','g'],['fTd','td'],['fRd','rd']].forEach(([id,k])=>{ document.getElementById(id).value = fw[k]; });
+}
+function fwSave(){
+  for(let i=0;i<4;i++){ fw.ax[i] = document.getElementById('fAx'+i).checked ? 1 : 0; fw.rv[i] = document.getElementById('fRv'+i).checked ? 1 : 0; }
+  const n = (id,def,lo,hi)=>{ let v = parseFloat(document.getElementById(id).value); if(!isFinite(v)) v = def; return Math.min(hi, Math.max(lo, v)); };
+  fw.H = n('fH',0,0,500); fw.sz = n('fSz',35,5,90); fw.vm = n('fVm',5,0.5,30); fw.ls = n('fLs',1250,100,3000);
+  fw.ms = n('fMs',25,5,50); fw.g = n('fG',1,0.2,2); fw.td = n('fTd',100,0,300); fw.rd = n('fRd',20,0,100);
+  fwHCap = 0;
+  try{ localStorage.setItem('gcs_follow', JSON.stringify(fw)); }catch(e){}
+}
+function fwEnable(on){
+  fwOn = !!on; fwHCap = 0; fwOut = [0,0,0,0];
+  clearInterval(fwTimer); fwTimer = null;
+  if(fwOn) fwTimer = setInterval(fwTick, 100);
+  else fwReason = 'OFF';
+  fwShow();
+}
+function fwShow(){
+  const e = document.getElementById('fwSt'); if(!e) return;
+  let t = fwOn ? (fwOut.some(v=>v!==0) ? 'SENDING ' : 'idle: ') + fwReason : 'OFF';
+  t += ' | TX:' + ['off','switch ON, waiting','ACTIVE'][fwTxTrk||0];
+  e.textContent = t; e.style.color = fwOn && fwOut.some(v=>v!==0) ? '#4ee88a' : '#9fd';
+}
+const fwClamp = (v,a)=>Math.max(-a, Math.min(a, v));
+// fraction (-1..1) -> pwm offset us with deadzone compensation; sign = +1 normal, -1 reversed
+function fwOffset(f, rev, dz, maxOff){
+  if(Math.abs(f) < 0.001) return 0;
+  const sg = (f>0?1:-1) * (rev ? -1 : 1);
+  return sg * Math.min(maxOff, dz + Math.abs(f) * (500 - dz));
+}
+function fwEncode(off){   // off[4] = roll,pitch,throttle,yaw : null = pilot keeps axis ("00"), number = override (us offset from 1500)
+  return off.map(o=>{
+    if(o === null) return '00';
+    const b = Math.max(1, Math.min(255, 128 + Math.round(o/2)));
+    return b.toString(16).padStart(2,'0');
+  }).join('').toUpperCase();
+}
+async function fwSend(hex){
+  fwLastSend = Date.now();
+  if(currentMode === 'wifi'){
+    const ip = document.getElementById('espIp').value.trim() || '192.168.4.1';
+    try{ fetch('http://'+ip+'/trk?k='+hex, {cache:'no-store'}).catch(()=>{}); }catch(e){}
+  } else if(currentMode === 'usb') sendSerial('K:'+hex);
+  else if(currentMode === 'ble') sendBLE('K:'+hex);
+}
+let fwFilt = [0,0,0,0], fwPrev = [0,0,0,0], fwBusy = false;
+async function fwTick(){
+  const d = lastD; fwTxTrk = d && d.trk ? d.trk : 0;
+  const mode = String((d && d.mode) || '');
+  let reason = '';
+  if(!d || !d.link) reason = 'no link';
+  else if(!(Number(d.ch && d.ch[9]) > 1500)) reason = 'not armed';
+  else if(!/LOIT|POS|ALT/i.test(mode)) reason = 'mode ' + (mode||'?') + ' not allowed';
+  else if(!(Number(d.ch && d.ch[10]) > 1500)) reason = 'CH11 switch OFF';
+  let tr = null;
+  if(!reason && camActive() && camBase && !fwBusy){
+    fwBusy = true;
+    try{ const r = await fetch(camUrl('/status'), {cache:'no-store'}); camSt = await r.json(); }catch(e){ camSt = null; }
+    fwBusy = false;
+  }
+  const s = camSt;
+  if(!reason){
+    if(!s || !s.track) reason = 'no video';
+    else if(s.frameAgeMs > 600 || s.frameAgeMs < 0) reason = 'video stale';
+    else if(s.track.state !== 1) reason = s.track.state === 2 ? 'target LOST - hover' : 'no target';
+    else tr = s.track;
+  }
+  let off = [0,0,0,0];
+  const maxOff = fw.ms / 100 * 500, g = fw.g;
+  if(tr){
+    const cx = tr.x + tr.w/2, ex = cx - 0.5;
+    const f = [0,0,0,0];
+    const db = v=>Math.abs(v) < 0.03 ? 0 : v;
+    f[3] = fwClamp(g*1.2*db(ex), 1);                         // yaw: target right of centre -> yaw right
+    f[0] = fwClamp(g*db(ex), 1);                             // roll
+    const tgt = fw.sz/100, err = (tgt - tr.h)/tgt;           // >0 target too small = too far -> go forward
+    const ep = Math.abs(err) < 0.08 ? 0 : err;
+    const vmps = fwClamp(g*1.5*ep, 1) * fw.vm;
+    f[1] = -(vmps / (fw.ls/100));                            // ArduPilot: forward = PWM below 1500
+    const alt = Number(d.alt)||0;
+    if(!fwHCap) fwHCap = fw.H > 0 ? fw.H : Math.max(1, alt);
+    const he = fwHCap - alt;
+    f[2] = Math.abs(he) < 0.4 ? 0 : fwClamp(0.06*g*he, 1);
+    for(let i=0;i<4;i++){
+      const dz = i === 2 ? fw.td : fw.rd;
+      off[i] = fwOffset(fwClamp(f[i],1), fw.rv[i], dz, maxOff);
+      fwFilt[i] += 0.35 * (off[i] - fwFilt[i]);                       // low-pass
+      const o = fwPrev[i] + fwClamp(fwFilt[i] - fwPrev[i], 60);       // slew limit
+      fwPrev[i] = o; off[i] = Math.abs(o) < 1 ? 0 : o;
+    }
+    reason = 'following';
+  } else {
+    fwFilt = [0,0,0,0]; fwPrev = [0,0,0,0];
+  }
+  const condOk = !/no link|not armed|not allowed|CH11|no video|stale/.test(reason);
+  if(!condOk) fwHCap = 0;
+  fwReason = reason || 'ok';
+  // Ticked axes are sent whenever conditions are OK (offset 0 = hover when no target); unticked axes = "00" = pilot keeps them.
+  const out = [null,null,null,null];
+  if(condOk) for(let i=0;i<4;i++) if(fw.ax[i]) out[i] = off[i];
+  fwOut = out.map(v=>v===null ? 0 : (v || 0.001));
+  if(out.some(v=>v!==null)) fwSend(fwEncode(out));
+  fwShow();
+}
 function camPageLeave(){ camStopStream(); clearInterval(camTimer); cancelAnimationFrame(hudRaf); }
 
 // ---- extras: home arrow, flight time, vertical speed, warnings, photo flash ----
@@ -853,7 +984,7 @@ function brgDist(lat1, lon1, lat2, lon2){
 function fmtT(ms){ const t = Math.floor(ms/1000), h = Math.floor(t/3600), m = Math.floor(t%3600/60), s = t%60; return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'); }
 function flyUpdate(d){
   const link = !!d.link, gps = link && !!d.gps && Number(d.lat) !== 0 && Number(d.lon) !== 0;
-  const armed = link && Number(d.ch && d.ch[10]) > 1500, now = Date.now();
+  const armed = link && Number(d.ch && d.ch[9]) > 1500, now = Date.now();
   if(gps && !homePos) homePos = [Number(d.lat), Number(d.lon)];
   if(armed && !wasArmed){ flightStart = now; flightRun = true; flightMs = 0; if(gps){ homePos = [Number(d.lat), Number(d.lon)]; if(typeof homeMarker !== 'undefined' && homeMarker) homeMarker.setLatLng(homePos); } }
   if(!armed && wasArmed) flightRun = false;
@@ -1021,7 +1152,7 @@ function hudLoop(){
   g.fillText('GS ' + Math.round(spd*3.6) + ' km/h', W*0.30 - u*5, ty0 + tapeH + u*4);
   // status lines
   const mode = link ? String(d.mode || '----').toUpperCase() : 'NO LINK';
-  const arm = link && Number(d.ch && d.ch[10]) > 1500;
+  const arm = link && Number(d.ch && d.ch[9]) > 1500;
   g.textAlign = 'left';
   g.textAlign = 'center'; g.fillText(mode + ' | ' + (arm ? 'ARMED' : 'DISARMED'), cx, hy + u*8); g.textAlign = 'left';
   const sats = link ? (Number(d.sats)||0) : 0, vb = link ? Number(d.vbat)||0 : 0;
@@ -1523,7 +1654,7 @@ function handleData(d){
   document.getElementById('tDashLink').style.color = '#4ee88a';
 
   const linkNow = !!d.link;
-  const armNow = linkNow && Number(d.ch && d.ch[10]) > 1500;  // same as HUD: CH11 switch
+  const armNow = linkNow && Number(d.ch && d.ch[9]) > 1500;  // same as HUD: CH10 switch
   const modeNow = String(d.mode || '----').toUpperCase();
   
   if(isFirstConnect){ isFirstConnect = false; setTimeout(()=>speak('Welcome to Thadi Nana', true), 800); }
@@ -1557,7 +1688,7 @@ function handleData(d){
   let droneLowNow = linkNow && battCells > 0 && vbatNow > 3.0 && vbatNow < battWarnV;
 
   // critical: must stay below threshold for 2 s (ignore throttle-punch sag)
-  const armedSw = linkNow && Number(d.ch && d.ch[10]) > 1500;
+  const armedSw = linkNow && Number(d.ch && d.ch[9]) > 1500;
   if(linkNow && battCells > 0 && vbatNow > 3.0 && vbatNow < battCritV){
     if(!critSince) critSince = Date.now();
     if(Date.now() - critSince > 2000 && armedSw) setCritical(true);
@@ -1588,7 +1719,7 @@ function handleData(d){
   document.getElementById('hSatTxt').textContent = satsNow;
   document.getElementById('hMode').textContent = modeNow;
 
-  const isArmed = !!d.link && Number(d.ch && d.ch[10]) > 1500;
+  const isArmed = !!d.link && Number(d.ch && d.ch[9]) > 1500;
   document.getElementById('hArm').textContent = isArmed ? 'ARMED' : 'DISARMED';
   document.getElementById('hArmBox').classList.toggle('armed', isArmed);
   document.getElementById('hState').textContent = isArmed ? 'FLYING' : 'IDLE';
@@ -1700,6 +1831,7 @@ function handleDisconnect(){
 }
 
 // Init calls
+try{ fwUi(); }catch(e){}
 if(localStorage.getItem('gcs_ip')) document.getElementById('espIp').value = localStorage.getItem('gcs_ip');
 if(localStorage.getItem('gcs_wdb2')) document.getElementById('cfgWarnDB').value = localStorage.getItem('gcs_wdb2');
 if(localStorage.getItem('gcs_chem')) document.getElementById('cfgChem').value = localStorage.getItem('gcs_chem');
