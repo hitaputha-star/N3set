@@ -1,0 +1,59 @@
+name: Build ThadiNaNaGSC APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Copy Leaflet into app
+        run: npm run prep
+
+      - name: Bundle native BLE/USB bridge
+        run: npm run bundle
+
+      - name: Create Android project
+        run: npx cap add android
+
+      - name: Patch Android (HTTP, landscape, fullscreen, keep screen on)
+        run: npm run patch
+
+      - name: Generate app icons
+        run: npm run icons
+
+      - name: Sync web files
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          for i in 1 2 3 4 5; do
+            ./gradlew assembleDebug --no-daemon && exit 0
+            echo "Gradle attempt $i failed (maven rate limit?), retrying in 40s..."
+            sleep 40
+          done
+          exit 1
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ThadiNaNaGSC-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
